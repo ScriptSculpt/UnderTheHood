@@ -6,33 +6,135 @@ services:
       SERVER_ID: server-1
     ports:
       - "8081:8080"
+    logging:
+      driver: fluentd
+      options:
+        fluentd-address: "localhost:24224"
+        tag: "faultlens.server-1"
+        fluentd-async: "true"
 
   server-2:
     build: .
     container_name: server-2
     environment:
       SERVER_ID: server-2
+      # FAILURE_MODE: fail
     ports:
       - "8082:8080"
+    logging:
+      driver: fluentd
+      options:
+        fluentd-address: "localhost:24224"
+        tag: "faultlens.server-1"
+        fluentd-async: "true"
 
   server-3:
     build: .
     container_name: server-3
     environment:
       SERVER_ID: server-3
+      FAILURE_MODE: delay
+      DELAY_IN_MILLIS: 5000
     ports:
       - "8083:8080"
+    logging:
+      driver: fluentd
+      options:
+        fluentd-address: "localhost:24224"
+        tag: "faultlens.server-1"
+        fluentd-async: "true"
+
+  server-4:
+    build: .
+    container_name: server-4
+    environment:
+      SERVER_ID: server-4
+    ports:
+      - "8084:8080"
+    logging:
+      driver: fluentd
+      options:
+        fluentd-address: "localhost:24224"
+        tag: "faultlens.server-1"
+        fluentd-async: "true"
+
+  server-5:
+    build: .
+    container_name: server-5
+    environment:
+      SERVER_ID: server-5
+    ports:
+      - "8085:8080"
+    logging:
+      driver: fluentd
+      options:
+        fluentd-address: "localhost:24224"
+        tag: "faultlens.server-1"
+        fluentd-async: "true"
 
   haproxy:
     image: haproxy:alpine
     container_name: haproxy
     ports:
       - "8080:80"
+      - "8404:8404"
     volumes:
       - ../haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
     depends_on:
       - server-1
       - server-2
       - server-3
+      - server-4
+      - server-5
+    logging:
+      driver: fluentd
+      options:
+        fluentd-address: localhost:24224
+        tag: faultlens.haproxy
+        fluentd-async: "true"
 
+  faultlens:
+    build:
+      context: /Users/aasthasingh/Projects/FaultLens
+      dockerfile: Dockerfile.dev
+    container_name: faultlens
+    env_file:
+      - /Users/aasthasingh/Projects/FaultLens/.env
+    volumes:
+      - /Users/aasthasingh/Projects/FaultLens/src:/app/src
+    depends_on:
+      - haproxy
+    stdin_open: true
+    tty: true
+
+  loki:
+    image: grafana/loki:3.5.0
+    container_name: loki
+    ports:
+      - "3100:3100"
+    command: -config.file=/etc/loki/local-config.yaml
   
+  fluent-bit:
+    image: fluent/fluent-bit:3.2
+    container_name: fluent-bit
+    ports:
+      - "24224:24224"
+    volumes:
+      - ./fluent-bit/fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf:ro
+    depends_on:
+      - loki
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: faultlens-postgres
+    environment:
+      POSTGRES_DB: faultlens
+      POSTGRES_USER: faultlens
+      POSTGRES_PASSWORD: faultlens_dev
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+volumes:
+  postgres_data:
